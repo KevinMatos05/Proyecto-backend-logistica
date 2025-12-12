@@ -700,28 +700,9 @@ docker-compose ps postgres-logistica
 
 ---
 
-## 📞 Contacto y Soporte
-
-Para reportar problemas o contribuir al proyecto, contactar al equipo de desarrollo.
-
----
-
 ## 📄 Licencia
 
 Este proyecto es parte del Trabajo Práctico Integrador de Backend de Aplicaciones - UTN FRC.
-
----
-
-## 🎯 Próximas Mejoras
-
-- [ ] Implementar circuit breaker en Gateway
-- [ ] Agregar métricas con Prometheus/Grafana
-- [ ] Implementar trazabilidad distribuida con Zipkin
-- [ ] Agregar caché con Redis
-- [ ] Implementar WebSockets para tracking en tiempo real
-- [ ] Agregar notificaciones por email/SMS
-- [ ] Implementar versionado de API
-- [ ] Mejorar testing con Testcontainers
 
 ---
 
