@@ -1,0 +1,2 @@
+-- Hibernate con ddl-auto=create-drop gestiona la creación de tablas automáticamente
+-- Este archivo se mantiene vacío para que Hibernate genere el esquema desde las entidades JPA

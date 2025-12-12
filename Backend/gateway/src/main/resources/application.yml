@@ -1,0 +1,83 @@
+spring:
+  application:
+    name: api-gateway
+  
+  # Configuración de Cloud Gateway
+  cloud:
+    gateway:
+      # Rutas de los microservicios
+      routes:
+        # Pedidos Service
+        - id: pedidos-service
+          uri: ${MICROSERVICES_PEDIDOS_URL:http://pedidos-service:8082}
+          predicates:
+            - Path=/api/clientes/**, /api/contenedores/**, /api/solicitudes/**
+          filters:
+            - RewritePath=/api/(?<segment>.*), /$\{segment}
+        
+        # Logística Service  
+        - id: logistica-service
+          uri: ${MICROSERVICES_LOGISTICA_URL:http://logistica-service:8081}
+          predicates:
+            - Path=/api/logistica/**
+          filters:
+            - RewritePath=/api/logistica/(?<segment>.*), /api/$\{segment}
+      
+      # Configuración global
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "http://localhost:4200"
+              - "http://localhost:5173"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      
+      # Descubrimiento de servicios deshabilitado (usamos URLs directas)
+      discovery:
+        locator:
+          enabled: false
+
+# Configuración del servidor
+server:
+  port: 8080
+  error:
+    include-message: always
+    include-binding-errors: always
+
+# URLs de microservicios
+microservices:
+  pedidos:
+    url: ${MICROSERVICES_PEDIDOS_URL:http://localhost:8082}
+  logistica:
+    url: ${MICROSERVICES_LOGISTICA_URL:http://localhost:8081}
+
+# Actuator - Health checks y métricas
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+
+# Logging
+logging:
+  level:
+    root: INFO
+    ar.edu.utn.frc.gateway: DEBUG
+    org.springframework.cloud.gateway: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"

@@ -1,0 +1,5 @@
+# Ignorar datos de OSRM (archivos pesados)
+osrm-data/
+
+# Pero mantener la carpeta con un README
+!osrm-data/.gitkeep

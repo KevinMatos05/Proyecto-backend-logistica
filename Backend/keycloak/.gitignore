@@ -1,0 +1,11 @@
+# Archivos de configuración con secretos
+*.env
+*.env.local
+*.env.production
+
+# Exportaciones de realm con datos sensibles
+*-export.json
+*-realm.json
+
+# Logs
+*.log

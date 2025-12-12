@@ -1,0 +1,226 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # BASES DE DATOS
+  # ============================================
+  
+  postgres-pedidos:
+    image: postgres:15-alpine
+    container_name: postgres-pedidos
+    environment:
+      POSTGRES_DB: PedidoDB
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-pedidos-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - tpi-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d PedidoDB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-logistica:
+    image: postgres:15-alpine
+    container_name: postgres-logistica
+    environment:
+      POSTGRES_DB: logisticadb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-logistica-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - tpi-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d logisticadb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-keycloak:
+    image: postgres:15-alpine
+    container_name: postgres-keycloak
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - postgres-keycloak-data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    networks:
+      - tpi-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # KEYCLOAK - Autenticación
+  # ============================================
+  
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: keycloak
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_STRICT: false
+      KC_HTTP_ENABLED: true
+      KC_HEALTH_ENABLED: true
+      KC_METRICS_ENABLED: true
+    command:
+      - start-dev
+      - --import-realm
+    volumes:
+      - ../keycloak:/opt/keycloak/data/import
+    ports:
+      - "8180:8080"
+    depends_on:
+      postgres-keycloak:
+        condition: service_healthy
+    networks:
+      - tpi-network
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/8080 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
+  # ============================================
+  # OSRM - Servicio de Rutas
+  # ============================================
+  # IMPORTANTE: Los datos de OSRM deben estar pre-procesados en ../osrm-data/
+  # Si es la primera vez, ejecuta el script setup.ps1 antes de docker-compose up
+  
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: osrm
+    volumes:
+      # Montar directorio local con datos pre-procesados (ruta relativa al repo)
+      - ../osrm-data:/data
+    command: osrm-routed --algorithm mld /data/argentina-latest.osrm
+    ports:
+      - "5000:5000"
+    networks:
+      - tpi-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5000/route/v1/driving/-64.18105,-31.4135;-60.69850,-32.9471?overview=false || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ============================================
+  # MICROSERVICIOS
+  # ============================================
+  
+  pedidos-service:
+    build:
+      context: ../pedidos
+      dockerfile: Dockerfile
+    container_name: pedidos-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-pedidos:5432/PedidoDB
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      LOGISTICA_SERVICE_URL: http://logistica-service:8081
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak:8080/realms/logistica-realm
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/logistica-realm/protocol/openid-connect/certs
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres-pedidos:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - tpi-network
+
+  logistica-service:
+    build:
+      context: ../logistica
+      dockerfile: Dockerfile
+    container_name: logistica-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-logistica:5432/logisticadb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      PEDIDOS_SERVICE_URL: http://pedidos-service:8082
+      OSRM_SERVICE_URL: http://osrm:5000
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak:8080/realms/logistica-realm
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/logistica-realm/protocol/openid-connect/certs
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres-logistica:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      # osrm:
+      #   condition: service_healthy
+    networks:
+      - tpi-network
+
+  gateway:
+    build:
+      context: ../gateway
+      dockerfile: Dockerfile
+    container_name: gateway
+    environment:
+      # URLs de microservicios (usadas en GatewayConfig.java)
+      MICROSERVICES_PEDIDOS_URL: http://pedidos-service:8082
+      MICROSERVICES_LOGISTICA_URL: http://logistica-service:8081
+      # OAuth2/Keycloak
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak:8080/realms/logistica-realm
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/logistica-realm/protocol/openid-connect/certs
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres-pedidos
+      - postgres-logistica
+      - keycloak
+    networks:
+      - tpi-network
+
+# ============================================
+# VOLUMENES
+# ============================================
+
+volumes:
+  postgres-pedidos-data:
+    driver: local
+  postgres-logistica-data:
+    driver: local
+  postgres-keycloak-data:
+    driver: local
+  osrm-data:
+    driver: local
+    # Los datos de OSRM se mantienen persistentes entre reinicios
+    # Para poblar este volumen, ejecuta setup.ps1 la primera vez
+
+# ============================================
+# REDES
+# ============================================
+
+networks:
+  tpi-network:
+    driver: bridge

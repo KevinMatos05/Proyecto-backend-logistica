@@ -1,0 +1,2 @@
+-- Este archivo se mantiene vacío
+-- Los datos iniciales están en data.sql
